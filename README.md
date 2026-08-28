@@ -876,3 +876,30 @@ for changelogs.
    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=stephenschoettler/hermes-lcm&type=timeline&legend=top-left" />
  </picture>
 </a>
+
+## walos-features-b1 (this fork's feature branch)
+
+11 context-engine features derived from community research (round 2 survey, see
+`docs` in the research intake), implemented 2026-08-28, all behind config flags
+except the two boot-injection blocks (standalone-rules + typed-memory index,
+cache-safe, stripped before ingest):
+
+| # | Feature | Surface | Commit |
+|---|---|---|---|
+| 1 | Compaction-cost awareness | lcm_status metric + warning at ≥200k source tokens | 68e7129 |
+| 2 | Stale injected-context audit | `lcm_audit_context` | 68e7129 |
+| 3 | Pre-compaction checkpoint (65% pressure) | `lcm_checkpoint` (write-once per session) | 68e7129 |
+| 4 | Standing-rules registry surviving compaction | `lcm_rule_add/list/invalidate` (own table, not DAG) | 2b0f4c6 |
+| 5 | Typed memory files + one-line boot index | `lcm_memory_add/get/index` | 2b0f4c6 |
+| 6 | File-checksum staleness | audit integration (`lcm_file_checksums`) | 2b0f4c6 |
+| 7 | Intake gate ("would future-me act differently?") | gates derived-store writes; default-off, fail-open | a46fd6a |
+| 8 | Bi-temporal validity (event + transaction time) | `lcm_assertion_history` (as-of + lifecycle) | a46fd6a |
+| 9 | Session teleportation / portable bundle | `lcm_session_export/import` | 269e3b8 |
+| 10 | Cross-session mail | `lcm_mail_send/read` | 269e3b8 |
+| 11 | Codebase knowledge graph (deterministic) | `lcm_codegraph_index/query/status` | 913eaa1 |
+
+Lazy MCP tool-loading (feature #12) lives in Hermes core (`tools/tool_search.py`
+deferred catalog) — intentionally not re-implemented here.
+
+Tests: `tests/test_batch{1..5}_features.py` — 60 tests; cross-batch regression
+green (108+ across batches + host capability + packaging contracts).
