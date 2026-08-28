@@ -422,6 +422,9 @@ ENV_FIELD_SPECS: tuple[_EnvFieldSpec, ...] = (
     _EnvFieldSpec("typed_memory_output_path", "LCM_TYPED_MEMORY_OUTPUT_PATH", str),
     _EnvFieldSpec("checksum_staleness_enabled", "LCM_CHECKSUM_STALENESS_ENABLED", bool),
     _EnvFieldSpec("checksum_max_bytes", "LCM_CHECKSUM_MAX_BYTES", int),
+    _EnvFieldSpec("intake_gate_enabled", "LCM_INTAKE_GATE_ENABLED", bool),
+    _EnvFieldSpec("intake_gate_model", "LCM_INTAKE_GATE_MODEL", str),
+    _EnvFieldSpec("intake_gate_prompt", "LCM_INTAKE_GATE_PROMPT", str),
 )
 
 _PARSER_BY_TYPE = {
@@ -580,6 +583,19 @@ class LCMConfig:
     assertion_extraction_max_sources_per_pass: int = 4
     # Per exact source provider call. Runtime clamps to [0.1, 120] seconds.
     assertion_extraction_timeout_seconds: float = 30.0
+
+    # -- Intake gate (feature G) ---
+    # Optional semantic gate over DERIVED-store writes: before persisting an
+    # extraction, rule, or typed-memory entry, ask the configured model
+    # "would a future agent act differently if it knew this?" and drop the
+    # entry when it answers NO. Opt-in (default off) because it costs an LLM
+    # call per decision; the lossless RAW ingest path is never gated and every
+    # gate failure keeps the entry (fail-open).
+    intake_gate_enabled: bool = False
+    # Model for gate decisions (empty = reuse extraction/summary model chain).
+    intake_gate_model: str = ""
+    # Custom gate prompt (empty = built-in "would future-me act differently?" prompt).
+    intake_gate_prompt: str = ""
 
     # -- Sensitive-pattern handling ---
     # Disabled by default. When enabled, named patterns redact matching secrets

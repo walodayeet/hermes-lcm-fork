@@ -281,6 +281,71 @@ LCM_QUERY_STATE = {
     },
 }
 
+LCM_ASSERTION_HISTORY = {
+    "name": "lcm_assertion_history",
+    "description": (
+        "Query the bi-temporal lifecycle of stored V4 assertions. With at_time "
+        "given, returns the as-of snapshot: assertions valid AT that wall-clock "
+        "instant (event time: valid_from <= at_time < valid_to) that the system "
+        "knew by then and that were not superseded yet (transaction time). "
+        "Without at_time, returns the full lifecycle history for the subject — "
+        "every source-valid row with its creation, validity-window, and "
+        "superseded_at timestamps, so you can see what was known when. Returns "
+        "status=disabled when assertions are not enabled."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "subject_key": {
+                "type": "string",
+                "description": (
+                    "Canonical assertion subject, for example user:self, "
+                    "assistant:self, person:alex, or project:apollo. Empty = all subjects."
+                ),
+            },
+            "at_time": {
+                "anyOf": [{"type": "number"}, {"type": "string"}],
+                "description": (
+                    "Optional as-of boundary as Unix seconds or a timezone-aware "
+                    "ISO 8601 timestamp. Omit for the full lifecycle history."
+                ),
+            },
+            "predicate_key": {
+                "type": "string",
+                "description": "Optional canonical lowercase dotted predicate filter.",
+            },
+            "kinds": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": [
+                        "fact",
+                        "event",
+                        "preference",
+                        "recommendation",
+                        "commitment",
+                        "action",
+                        "status",
+                        "quotation",
+                    ],
+                },
+                "maxItems": 8,
+                "description": "Optional assertion-kind filter.",
+            },
+            "scope_key": {
+                "type": "string",
+                "description": "Optional exact canonical scope filter; empty means unscoped.",
+            },
+            "limit": {
+                "type": "integer",
+                "description": "Maximum assertion rows (default 25, hard upper bound 50).",
+                "default": 25,
+            },
+        },
+        "required": [],
+    },
+}
+
 LCM_COMPUTE = {
     "name": "lcm_compute",
     "description": (

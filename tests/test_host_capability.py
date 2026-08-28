@@ -9,6 +9,7 @@ EXPECTED_LCM_TOOLS = {
     "lcm_grep",
     "lcm_recall",
     "lcm_query_state",
+    "lcm_assertion_history",
     "lcm_compute",
     "lcm_compile_evidence",
     "lcm_evidence_pack",
@@ -21,6 +22,14 @@ EXPECTED_LCM_TOOLS = {
     "lcm_status",
     "lcm_inspect",
     "lcm_doctor",
+    "lcm_audit_context",
+    "lcm_checkpoint",
+    "lcm_rule_add",
+    "lcm_rule_list",
+    "lcm_rule_invalidate",
+    "lcm_memory_add",
+    "lcm_memory_get",
+    "lcm_memory_index",
 }
 
 

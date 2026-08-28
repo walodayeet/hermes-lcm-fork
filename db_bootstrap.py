@@ -1745,7 +1745,7 @@ _ASSERTION_TABLE_COLUMNS: dict[str, frozenset[str]] = {
         "value_text", "kind", "polarity", "strength", "scope_key",
         "speaker_role", "observed_at", "event_at", "valid_from", "valid_to",
         "source_span_start", "source_span_end", "source_quote", "confidence",
-        "created_at",
+        "created_at", "superseded_at",
     }),
     "lcm_assertion_relations": frozenset({
         "relation_id", "source_store_id", "extraction_version",
@@ -1962,6 +1962,7 @@ def ensure_assertion_tables(conn: sqlite3.Connection) -> None:
             source_quote TEXT NOT NULL,
             confidence REAL NOT NULL CHECK(confidence >= 0.0 AND confidence <= 1.0),
             created_at REAL NOT NULL DEFAULT (strftime('%s','now')),
+            superseded_at REAL,
             CHECK(valid_from IS NULL OR valid_to IS NULL OR valid_to > valid_from)
         );
 
@@ -2123,6 +2124,17 @@ def ensure_assertion_tables(conn: sqlite3.Connection) -> None:
         END;
         """
     )
+    # Feature H (bi-temporal polish): stamp transaction-time supersession on
+    # PRE-EXISTING databases. Fresh databases already carry the column from
+    # the DDL above; SQLite cannot ``ADD COLUMN IF NOT EXISTS``, so the
+    # PRAGMA guard makes this idempotent across processes and leaves every
+    # existing row untouched (nullable column, historical rows keep NULL
+    # until an explicit supersedes relation lands).
+    assertion_columns = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(lcm_assertions)")
+    }
+    if "superseded_at" not in assertion_columns:
+        conn.execute("ALTER TABLE lcm_assertions ADD COLUMN superseded_at REAL")
 
 
 @lru_cache(maxsize=1)

@@ -45,7 +45,11 @@ from .ingest_protection import (
     sensitive_pattern_status,
 )
 from .model_routing import apply_lcm_model_route
-from .assertion_state import query_assertion_state
+from .assertion_state import (
+    query_assertion_asof,
+    query_assertion_history,
+    query_assertion_state,
+)
 from .assertion_store import ASSERTION_KINDS
 from .reasoning import (
     compile_evidence_plan,
@@ -493,6 +497,140 @@ def lcm_query_state(args: Dict[str, Any], **kwargs) -> str:
         response["response_truncated"] = True
         response["assertions_truncated"] = True
         response["assertions_omitted_by_response_cap"] = omitted
+    return json.dumps(response, ensure_ascii=False, separators=(",", ":"))
+
+
+def _shape_assertion_history_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Shape one store row for lcm_assertion_history (bi-temporal lifecycle)."""
+    return {
+        "assertion_id": row["assertion_id"],
+        "subject_key": row["subject_key"],
+        "predicate_key": row["predicate_key"],
+        "object_value": row["object_value"],
+        "value_text": row["value_text"],
+        "kind": row["kind"],
+        "polarity": row["polarity"],
+        "strength": row["strength"],
+        "scope_key": row["scope_key"],
+        "speaker_role": row["speaker_role"],
+        "observed_at": row["observed_at"],
+        "event_at": row["event_at"],
+        "valid_from": row["valid_from"],
+        "valid_to": row["valid_to"],
+        "superseded_at": row.get("superseded_at"),
+        "created_at": row["created_at"],
+        "source_ref": {
+            "store_id": row["source_store_id"],
+            "session_id": row["source_session_id"],
+            "span_start": row["source_span_start"],
+            "span_end": row["source_span_end"],
+            "quote": row["source_quote"],
+            "content_sha256": row["source_content_sha256"],
+        },
+    }
+
+
+def lcm_assertion_history(args: Dict[str, Any], **kwargs) -> str:
+    """Bi-temporal assertion lifecycle: as-of snapshot or full history."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    store = getattr(engine, "_assertions", None)
+    if store is None:
+        return json.dumps({
+            "status": "disabled",
+            "error": "V4 assertions are not enabled for this profile",
+        })
+
+    subject_key = str(args.get("subject_key") or "").strip()
+    predicate_key = str(args.get("predicate_key") or "").strip() or None
+    scope_key = None
+    if "scope_key" in args:
+        scope_key = str(args.get("scope_key") or "").strip()
+
+    raw_kinds = args.get("kinds")
+    kinds: list[str] | None = None
+    if raw_kinds is not None:
+        if not isinstance(raw_kinds, list) or not raw_kinds:
+            return json.dumps({"error": "kinds must be a non-empty array"})
+        kinds = [str(value or "").strip().lower() for value in raw_kinds]
+        if len(kinds) > len(ASSERTION_KINDS) or any(
+            value not in ASSERTION_KINDS for value in kinds
+        ):
+            return json.dumps({"error": "kinds contains an unsupported assertion kind"})
+
+    at_time, at_time_error = _parse_optional_timestamp(args.get("at_time"), "at_time")
+    if at_time_error:
+        return json.dumps({"error": at_time_error})
+    parsed_limit, limit_error = _parse_strict_int(
+        args.get("limit", _LCM_QUERY_STATE_DEFAULT_LIMIT),
+        "limit",
+    )
+    if limit_error:
+        return json.dumps({"error": limit_error})
+    if parsed_limit is None or parsed_limit <= 0:
+        return json.dumps({"error": "limit must be a positive integer"})
+    requested_limit = parsed_limit
+    limit = min(requested_limit, _LCM_QUERY_STATE_LIMIT_CAP)
+
+    try:
+        if at_time is not None:
+            result = query_assertion_asof(
+                store,
+                subject_key=subject_key,
+                at_time=at_time,
+                predicate_key=predicate_key,
+                kinds=kinds,
+                scope_key=scope_key,
+                limit=limit,
+            )
+            response: dict[str, Any] = {
+                "status": "ok",
+                "mode": "as_of",
+                "query": {
+                    "subject_key": subject_key,
+                    "at_time": at_time,
+                    "predicate_key": predicate_key,
+                    "kinds": kinds,
+                    "scope_key": scope_key,
+                },
+                "limit": limit,
+                "assertions": [
+                    _shape_assertion_history_row(row) for row in result.assertions
+                ],
+                "assertions_truncated": result.assertions_truncated,
+                "response_truncated": False,
+            }
+        else:
+            result = query_assertion_history(
+                store,
+                subject_key=subject_key,
+                predicate_key=predicate_key,
+                kinds=kinds,
+                scope_key=scope_key,
+                limit=limit,
+            )
+            response = {
+                "status": "ok",
+                "mode": "history",
+                "query": {
+                    "subject_key": subject_key,
+                    "predicate_key": predicate_key,
+                    "kinds": kinds,
+                    "scope_key": scope_key,
+                },
+                "limit": limit,
+                "assertions": [
+                    _shape_assertion_history_row(row) for row in result.assertions
+                ],
+                "assertions_truncated": result.assertions_truncated,
+                "response_truncated": False,
+            }
+    except (TypeError, ValueError, sqlite3.Error) as exc:
+        return json.dumps({"error": f"assertion history query failed: {exc}"})
+
+    if requested_limit > _LCM_QUERY_STATE_LIMIT_CAP:
+        response["limit_clamped_from"] = requested_limit
     return json.dumps(response, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -6611,19 +6749,30 @@ def lcm_rule_add(args: Dict[str, Any], **kwargs) -> str:
     engine = _require_engine(kwargs)
     if engine is None:
         return json.dumps({"error": "LCM engine not initialized"})
+    from .intake_gate import decide_keep
     from .rules_registry import add_rule
 
     session_id = str(args.get("session_id") or "").strip() or engine.current_session_id
     source_message_id = args.get("source_message_id")
     if source_message_id is not None and not isinstance(source_message_id, int):
         return json.dumps({"error": "source_message_id must be an integer"})
+    rule_text = args.get("rule_text", "")
+    if not decide_keep(engine, content=str(rule_text or ""), derived_kind="rule"):
+        return json.dumps({
+            "ok": False,
+            "gated": True,
+            "reason": "intake_gate",
+            "error": "rule gated by intake gate (would not change future decisions)",
+        })
     try:
-        return json.dumps(add_rule(
+        result = add_rule(
             engine,
             session_id=session_id,
-            rule_text=args.get("rule_text", ""),
+            rule_text=rule_text,
             source_message_id=source_message_id,
-        ))
+        )
+        result["gated"] = False
+        return json.dumps(result)
     except Exception as exc:
         return json.dumps({"error": f"lcm_rule_add failed: {exc}"})
 
@@ -6667,15 +6816,31 @@ def lcm_memory_add(args: Dict[str, Any], **kwargs) -> str:
     engine = _require_engine(kwargs)
     if engine is None:
         return json.dumps({"error": "LCM engine not initialized"})
+    from .intake_gate import decide_keep
     from .typed_memory import add_entry
 
+    title = args.get("title", "")
+    body = args.get("body", "")
+    if not decide_keep(
+        engine,
+        content=f"{str(title or '').strip()}: {str(body or '').strip()}",
+        derived_kind="memory",
+    ):
+        return json.dumps({
+            "ok": False,
+            "gated": True,
+            "reason": "intake_gate",
+            "error": "memory entry gated by intake gate (would not change future decisions)",
+        })
     try:
-        return json.dumps(add_entry(
+        result = add_entry(
             engine,
             mtype=args.get("type", ""),
-            title=args.get("title", ""),
-            body=args.get("body", ""),
-        ))
+            title=title,
+            body=body,
+        )
+        result["gated"] = False
+        return json.dumps(result)
     except Exception as exc:
         return json.dumps({"error": f"lcm_memory_add failed: {exc}"})
 

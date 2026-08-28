@@ -704,6 +704,7 @@ class AssertionStore:
                         {**row, "created_at": time.time()},
                     )
                 for row in relation_rows:
+                    created_at = time.time()
                     endpoints = (row["from_assertion_id"], row["to_assertion_id"])
                     for endpoint in endpoints:
                         active_endpoint = self._conn.execute(
@@ -737,8 +738,22 @@ class AssertionStore:
                             :source_quote, :confidence, :created_at
                         )
                         """,
-                        {**row, "created_at": time.time()},
+                        {**row, "created_at": created_at},
                     )
+                    # Feature H: a supersedes relation is the transaction-time
+                    # supersession event. Stamp the TARGET assertion so as-of
+                    # queries can exclude it and history can show lifecycle.
+                    # First supersession wins (COALESCE) — later relations never
+                    # rewrite an already-superseded row backward.
+                    if str(row["relation_type"]) == "supersedes":
+                        self._conn.execute(
+                            """
+                            UPDATE lcm_assertions
+                               SET superseded_at = COALESCE(superseded_at, ?)
+                             WHERE assertion_id = ?
+                            """,
+                            (created_at, str(row["to_assertion_id"])),
+                        )
                 self._conn.execute("COMMIT")
             except Exception:
                 self._conn.execute("ROLLBACK")
@@ -789,6 +804,7 @@ class AssertionStore:
         source_store_id: int | None = None,
         assertion_id: str | None = None,
         as_of: float | None = None,
+        exclude_superseded_before: float | None = None,
         include_invalidated: bool = False,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
@@ -837,6 +853,14 @@ class AssertionStore:
                 "(a.valid_to IS NULL OR a.valid_to > ?)",
             ])
             args.extend([boundary, boundary, boundary])
+        if exclude_superseded_before is not None:
+            superseded_boundary = _finite_number(
+                exclude_superseded_before, "exclude_superseded_before"
+            )
+            # Transaction-time supersession: an assertion superseded at or
+            # before the boundary is no longer current as of that instant.
+            where.append("(a.superseded_at IS NULL OR a.superseded_at > ?)")
+            args.append(superseded_boundary)
         args.append(bounded_limit)
         rows = self._conn.execute(
             f"""

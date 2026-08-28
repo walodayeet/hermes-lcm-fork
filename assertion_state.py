@@ -33,6 +33,87 @@ class AssertionStateResult:
     relations_truncated: bool
 
 
+@dataclass(frozen=True)
+class AssertionAsOfResult:
+    subject_key: str
+    at_time: float
+    assertions: tuple[dict[str, Any], ...]
+    assertions_truncated: bool
+
+
+@dataclass(frozen=True)
+class AssertionHistoryResult:
+    subject_key: str
+    assertions: tuple[dict[str, Any], ...]
+    assertions_truncated: bool
+
+
+def query_assertion_asof(
+    store: AssertionStore,
+    *,
+    subject_key: str = "",
+    at_time: float,
+    predicate_key: str | None = None,
+    kinds: Iterable[str] | None = None,
+    scope_key: str | None = None,
+    limit: int = 100,
+) -> AssertionAsOfResult:
+    """Assertions valid at a wall-clock instant — full bi-temporal as-of.
+
+    Event time: ``valid_from <= at_time < valid_to`` (valid_to NULL = open).
+    Transaction time: ``observed_at <= at_time`` (the system knew it by then)
+    AND not superseded at or before ``at_time`` (a supersedes relation stamps
+    ``superseded_at`` on its target, so superseded facts drop out of every
+    later as-of snapshot).
+    """
+    boundary = float(at_time)
+    rows = store.query_assertions(
+        subject_key=str(subject_key or "").strip() or None,
+        predicate_key=predicate_key,
+        kinds=kinds,
+        scope_key=scope_key,
+        as_of=boundary,
+        exclude_superseded_before=boundary,
+        limit=limit,
+    )
+    return AssertionAsOfResult(
+        subject_key=str(subject_key or "").strip(),
+        at_time=boundary,
+        assertions=tuple(rows),
+        assertions_truncated=len(rows) == int(limit),
+    )
+
+
+def query_assertion_history(
+    store: AssertionStore,
+    *,
+    subject_key: str = "",
+    predicate_key: str | None = None,
+    kinds: Iterable[str] | None = None,
+    scope_key: str | None = None,
+    limit: int = 100,
+) -> AssertionHistoryResult:
+    """Full lifecycle rows for a subject — the transaction-time view.
+
+    Every source-valid row is returned regardless of supersession; each row
+    carries its own creation timestamp (``created_at`` / ``observed_at``),
+    event-time window (``valid_from`` / ``valid_to``) and supersession stamp
+    (``superseded_at``), so a caller can see "what did we know when".
+    """
+    rows = store.query_assertions(
+        subject_key=str(subject_key or "").strip() or None,
+        predicate_key=predicate_key,
+        kinds=kinds,
+        scope_key=scope_key,
+        limit=limit,
+    )
+    return AssertionHistoryResult(
+        subject_key=str(subject_key or "").strip(),
+        assertions=tuple(rows),
+        assertions_truncated=len(rows) == int(limit),
+    )
+
+
 def _object_identity(row: dict[str, Any]) -> str:
     return json.dumps(
         {

@@ -89,6 +89,7 @@ from .assertion_store import AssertionStore, SourceSnapshot
 from .adaptive_retrieval import AdaptiveRetrievalRegistry
 from .query_view_store import QueryViewStore
 from .schemas import (
+    LCM_ASSERTION_HISTORY,
     LCM_DESCRIBE,
     LCM_DOCTOR,
     LCM_EXPAND,
@@ -397,6 +398,7 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
         self._assertion_extraction_batches_skipped_busy = 0
         self._assertion_extraction_sources_scheduled = 0
         self._assertion_extraction_sources_completed = 0
+        self._assertion_extraction_sources_gated = 0
         self._assertion_extraction_sources_failed = 0
         self._assertion_extraction_provider_calls = 0
         self._assertion_extraction_input_tokens = 0
@@ -3657,6 +3659,7 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
             LCM_GREP,
             LCM_RECALL,
             LCM_QUERY_STATE,
+            LCM_ASSERTION_HISTORY,
             LCM_COMPUTE,
             LCM_COMPILE_EVIDENCE,
             LCM_EVIDENCE_PACK,
@@ -3700,6 +3703,7 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
             "lcm_grep": lcm_tools.lcm_grep,
             "lcm_recall": lcm_tools.lcm_recall,
             "lcm_query_state": lcm_tools.lcm_query_state,
+            "lcm_assertion_history": lcm_tools.lcm_assertion_history,
             "lcm_compute": lcm_tools.lcm_compute,
             "lcm_compile_evidence": lcm_tools.lcm_compile_evidence,
             "lcm_evidence_pack": lcm_tools.lcm_evidence_pack,
@@ -3838,6 +3842,7 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
                 "batches_skipped_busy": self._assertion_extraction_batches_skipped_busy,
                 "sources_scheduled": self._assertion_extraction_sources_scheduled,
                 "sources_completed": self._assertion_extraction_sources_completed,
+                "sources_gated": self._assertion_extraction_sources_gated,
                 "sources_failed": self._assertion_extraction_sources_failed,
                 "provider_calls": self._assertion_extraction_provider_calls,
                 "input_tokens": self._assertion_extraction_input_tokens,
@@ -4915,8 +4920,11 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
         timeout_seconds: float,
     ) -> None:
         """Derive one bounded batch on a daemon worker outside raw writes."""
+        from .intake_gate import decide_keep, derived_content_for_extraction
+
         started = time.perf_counter()
         completed = 0
+        gated = 0
         failed = 0
         last_error = ""
         extractor = None
@@ -4934,6 +4942,17 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
                         completed += 1
                         continue
                     extraction = extractor(snapshot)
+                    if not decide_keep(
+                        self,
+                        content=derived_content_for_extraction(extraction),
+                        derived_kind="fact",
+                    ):
+                        gated += 1
+                        logger.info(
+                            "Structured assertion extraction gated by intake gate for store_id %s",
+                            snapshot.store_id,
+                        )
+                        continue
                     writer.publish_source(
                         snapshot,
                         extraction.assertions,
@@ -4964,6 +4983,7 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
             duration_ms = (time.perf_counter() - started) * 1000
             with self._assertion_extraction_metrics_lock:
                 self._assertion_extraction_sources_completed += completed
+                self._assertion_extraction_sources_gated += gated
                 self._assertion_extraction_sources_failed += failed
                 self._assertion_extraction_last_duration_ms = duration_ms
                 self._assertion_extraction_last_error = last_error
