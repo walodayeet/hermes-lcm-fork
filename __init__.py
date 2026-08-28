@@ -343,6 +343,9 @@ def register(ctx):
         LCM_SESSION_IMPORT,
         LCM_MAIL_SEND,
         LCM_MAIL_READ,
+        LCM_CODEGRAPH_INDEX,
+        LCM_CODEGRAPH_QUERY,
+        LCM_CODEGRAPH_STATUS,
     )
 
     config = LCMConfig.from_env()
@@ -469,6 +472,9 @@ def register(ctx):
         ("lcm_session_import", LCM_SESSION_IMPORT, "📥"),
         ("lcm_mail_send", LCM_MAIL_SEND, "✉️"),
         ("lcm_mail_read", LCM_MAIL_READ, "📬"),
+        ("lcm_codegraph_index", LCM_CODEGRAPH_INDEX, "🗺️"),
+        ("lcm_codegraph_query", LCM_CODEGRAPH_QUERY, "🔬"),
+        ("lcm_codegraph_status", LCM_CODEGRAPH_STATUS, "📡"),
     ]
     register_tool = getattr(ctx, "register_tool", None)
     if callable(register_tool) and _host_forwards_registered_tool_messages(ctx):

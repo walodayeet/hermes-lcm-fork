@@ -34,6 +34,9 @@ EXPECTED_LCM_TOOLS = {
     "lcm_session_import",
     "lcm_mail_send",
     "lcm_mail_read",
+    "lcm_codegraph_index",
+    "lcm_codegraph_query",
+    "lcm_codegraph_status",
 }
 
 

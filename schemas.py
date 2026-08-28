@@ -1547,3 +1547,76 @@ LCM_MAIL_READ = {
         "required": [],
     },
 }
+
+LCM_CODEGRAPH_INDEX = {
+    "name": "lcm_codegraph_index",
+    "description": (
+        "Index a repository into the persistent codebase knowledge graph: "
+        "per-file language, imports, declared symbols, and cross-file "
+        "referenced symbols, extracted deterministically (regex-based, no LLM). "
+        "Incremental by default: files whose (size, mtime) are unchanged are "
+        "skipped. Requires config codegraph_enabled; optional root overrides "
+        "config codegraph_root."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "root": {
+                "type": "string",
+                "description": (
+                    "Directory to index. Defaults to config codegraph_root "
+                    "(empty = disabled until set)."
+                ),
+            },
+            "incremental": {
+                "type": "boolean",
+                "description": (
+                    "Skip files whose (size, mtime) are unchanged (default true)."
+                ),
+                "default": True,
+            },
+        },
+        "required": [],
+    },
+}
+
+LCM_CODEGRAPH_QUERY = {
+    "name": "lcm_codegraph_query",
+    "description": (
+        "Query the codebase knowledge graph for one symbol: files declaring "
+        "it, files referencing it, and import edges linking referencers to "
+        "declarers. Deterministic structure lookup — a city map instead of "
+        "walking every street. Requires config codegraph_enabled; run "
+        "lcm_codegraph_index first. Unknown symbols return empty lists, not an "
+        "error."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "symbol": {
+                "type": "string",
+                "description": "Symbol name to look up (e.g. a function or class name).",
+            },
+            "root": {
+                "type": "string",
+                "description": "Accepted for symmetry with lcm_codegraph_index; queries span the whole index.",
+            },
+        },
+        "required": ["symbol"],
+    },
+}
+
+LCM_CODEGRAPH_STATUS = {
+    "name": "lcm_codegraph_status",
+    "description": (
+        "Report codebase knowledge-graph state: enabled flag, configured root, "
+        "indexed file count, total declared symbols, and last indexed time. "
+        "Works even when the graph is disabled (so the model can explain why "
+        "queries are unavailable)."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+    },
+}

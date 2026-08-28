@@ -7328,3 +7328,72 @@ def lcm_mail_read(args: Dict[str, Any], **kwargs) -> str:
         )
     except Exception as exc:
         return json.dumps({"error": f"lcm_mail_read failed: {exc}"})
+
+
+def lcm_codegraph_index(args: Dict[str, Any], **kwargs) -> str:
+    """Index a repository into the persistent codebase knowledge graph."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    if not getattr(engine._config, "codegraph_enabled", False):
+        return json.dumps({
+            "ok": False,
+            "disabled": True,
+            "error": "codegraph is disabled (config codegraph_enabled=false)",
+        })
+    from .codegraph import index_repo
+
+    root = args.get("root")
+    if root is not None and not isinstance(root, str):
+        return json.dumps({"error": "root must be a string"})
+    incremental = args.get("incremental", True)
+    if not isinstance(incremental, bool):
+        return json.dumps({"error": "incremental must be a boolean"})
+    try:
+        return json.dumps(
+            index_repo(engine, root=str(root or ""), incremental=incremental),
+            default=str,
+        )
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_codegraph_index failed: {exc}"})
+
+
+def lcm_codegraph_query(args: Dict[str, Any], **kwargs) -> str:
+    """Query the codebase knowledge graph for one symbol."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    if not getattr(engine._config, "codegraph_enabled", False):
+        return json.dumps({
+            "ok": False,
+            "disabled": True,
+            "error": "codegraph is disabled (config codegraph_enabled=false)",
+        })
+    from .codegraph import query_symbol
+
+    symbol = args.get("symbol")
+    if symbol is None or not isinstance(symbol, str):
+        return json.dumps({"error": "symbol must be a string"})
+    root = args.get("root")
+    if root is not None and not isinstance(root, str):
+        return json.dumps({"error": "root must be a string"})
+    try:
+        return json.dumps(
+            query_symbol(engine, symbol=symbol, root=str(root or "")),
+            default=str,
+        )
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_codegraph_query failed: {exc}"})
+
+
+def lcm_codegraph_status(args: Dict[str, Any], **kwargs) -> str:
+    """Report codebase knowledge-graph counts and configuration."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    from .codegraph import codegraph_status
+
+    try:
+        return json.dumps(codegraph_status(engine), default=str)
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_codegraph_status failed: {exc}"})

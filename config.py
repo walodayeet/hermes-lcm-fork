@@ -429,6 +429,9 @@ ENV_FIELD_SPECS: tuple[_EnvFieldSpec, ...] = (
     _EnvFieldSpec("session_portable_output_path", "LCM_SESSION_PORTABLE_OUTPUT_PATH", str),
     _EnvFieldSpec("session_mail_enabled", "LCM_SESSION_MAIL_ENABLED", bool),
     _EnvFieldSpec("session_mail_dir", "LCM_SESSION_MAIL_DIR", str),
+    _EnvFieldSpec("codegraph_enabled", "LCM_CODEGRAPH_ENABLED", bool),
+    _EnvFieldSpec("codegraph_root", "LCM_CODEGRAPH_ROOT", str),
+    _EnvFieldSpec("codegraph_max_files", "LCM_CODEGRAPH_MAX_FILES", int),
 )
 
 _PARSER_BY_TYPE = {
@@ -613,6 +616,22 @@ class LCMConfig:
     session_mail_enabled: bool = False
     # Directory for mail-drop files (empty = auto: ~/.hermes/lcm-mail/).
     session_mail_dir: str = ""
+
+    # -- Codebase knowledge graph (feature K) ---
+    # Deterministic structural index of a repository (files, imports, declared
+    # and referenced symbols). Opt-in; the lcm_codegraph_* tools are the
+    # surface (the model calls them on demand, like lcm_recall).
+    codegraph_enabled: bool = False
+    # Root directory for indexing (empty = disabled until set; the engine does
+    # not know its per-session cwd at construction).
+    codegraph_root: str = ""
+    # Hard cap on files indexed in one pass.
+    codegraph_max_files: int = 20_000
+    # Directory-name patterns skipped during code graph walks.
+    codegraph_ignore_patterns: list[str] = field(default_factory=lambda: [
+        ".git", "node_modules", "__pycache__", "venv", ".venv",
+        "dist", "build", ".next", ".hermes", ".cache",
+    ])
 
     # -- Sensitive-pattern handling ---
     # Disabled by default. When enabled, named patterns redact matching secrets
@@ -975,6 +994,10 @@ class LCMConfig:
         if raw_ignore_messages is not None:
             c.ignore_message_patterns = _parse_pattern_list(raw_ignore_messages)
             c.ignore_message_patterns_source = "env"
+
+        raw_codegraph_ignore = os.environ.get("LCM_CODEGRAPH_IGNORE_PATTERNS")
+        if raw_codegraph_ignore is not None:
+            c.codegraph_ignore_patterns = _parse_pattern_list(raw_codegraph_ignore)
 
         c.config_sources = config_sources
         c.config_source_warnings = config_source_warnings

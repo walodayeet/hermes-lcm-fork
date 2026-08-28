@@ -1901,6 +1901,34 @@ def ensure_file_checksum_tables(conn: sqlite3.Connection) -> None:
     )
 
 
+def ensure_codegraph_tables(conn: sqlite3.Connection) -> None:
+    """Lazily create the codebase knowledge-graph table (batch-5 feature K).
+
+    Same lazy/idempotent contract as the rollup/rules tables. Rows hold one
+    file's deterministic structural metadata: language, import module strings,
+    declared symbols, and symbols the file references that are declared by
+    OTHER indexed files. ``path`` is the primary key so an incremental
+    re-index can upsert by (size, mtime) comparison.
+    """
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS lcm_codegraph_files (
+            path TEXT PRIMARY KEY,
+            lang TEXT NOT NULL,
+            imports TEXT NOT NULL,
+            declared_symbols TEXT NOT NULL,
+            referenced_symbols TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            mtime REAL NOT NULL,
+            indexed_at REAL NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_lcm_codegraph_lang
+            ON lcm_codegraph_files(lang);
+        """
+    )
+
+
 def ensure_assertion_tables(conn: sqlite3.Connection) -> None:
     """Materialize the opt-in V4 assertion family in the existing ``lcm.db``."""
     # This guard is owned by the rebuildable assertion family. Recreate it so

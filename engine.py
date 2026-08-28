@@ -117,6 +117,9 @@ from .schemas import (
     LCM_SESSION_IMPORT,
     LCM_MAIL_SEND,
     LCM_MAIL_READ,
+    LCM_CODEGRAPH_INDEX,
+    LCM_CODEGRAPH_QUERY,
+    LCM_CODEGRAPH_STATUS,
 )
 from .sanitize import (
     _clean_active_assistant_message,
@@ -3688,6 +3691,9 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
             LCM_SESSION_IMPORT,
             LCM_MAIL_SEND,
             LCM_MAIL_READ,
+            LCM_CODEGRAPH_INDEX,
+            LCM_CODEGRAPH_QUERY,
+            LCM_CODEGRAPH_STATUS,
         ]
 
     def handle_tool_call(self, name: str, args: Dict[str, Any], **kwargs) -> str:
@@ -3736,6 +3742,9 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
             "lcm_session_import": lcm_tools.lcm_session_import,
             "lcm_mail_send": lcm_tools.lcm_mail_send,
             "lcm_mail_read": lcm_tools.lcm_mail_read,
+            "lcm_codegraph_index": lcm_tools.lcm_codegraph_index,
+            "lcm_codegraph_query": lcm_tools.lcm_codegraph_query,
+            "lcm_codegraph_status": lcm_tools.lcm_codegraph_status,
         }
         handler = handlers.get(name)
         if handler:
