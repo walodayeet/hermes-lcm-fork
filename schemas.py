@@ -1437,3 +1437,113 @@ LCM_EXPAND_QUERY = {
         "required": ["prompt"],
     },
 }
+
+LCM_SESSION_EXPORT = {
+    "name": "lcm_session_export",
+    "description": (
+        "Export ONE session's lossless LCM state to a portable SQLite bundle "
+        "(messages + summary DAG + standing rules + assertion ledger + "
+        "lifecycle rows) with a sidecar session.json manifest. The bundle can "
+        "be imported with lcm_session_import on any machine running a "
+        "schema-compatible hermes-lcm build — session teleportation for the "
+        "memory side. Requires config session_portability_enabled."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "session_id": {
+                "type": "string",
+                "description": (
+                    "Session to export (default: the engine's current session)."
+                ),
+            },
+            "output_path": {
+                "type": "string",
+                "description": (
+                    "Output directory for the bundle + manifest (default: config "
+                    "session_portable_output_path or ~/.hermes/lcm-sessions/)."
+                ),
+            },
+        },
+        "required": [],
+    },
+}
+
+LCM_SESSION_IMPORT = {
+    "name": "lcm_session_import",
+    "description": (
+        "Restore a portable session bundle (from lcm_session_export) into the "
+        "live LCM store: messages, summary DAG, standing rules, assertion "
+        "ledger and lifecycle rows for that one session. A session that "
+        "already exists is refused unless overwrite=True (delete-then-insert "
+        "in one transaction). Requires config session_portability_enabled."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "bundle_path": {
+                "type": "string",
+                "description": "Path to the portable .sqlite3 session bundle.",
+            },
+            "overwrite": {
+                "type": "boolean",
+                "description": (
+                    "Replace an existing session with the same session_id "
+                    "(default false)."
+                ),
+                "default": False,
+            },
+        },
+        "required": ["bundle_path"],
+    },
+}
+
+LCM_MAIL_SEND = {
+    "name": "lcm_mail_send",
+    "description": (
+        "Leave one JSON message for another session in the cross-session mail "
+        "drop (~/.hermes/lcm-mail/). File-per-message; the recipient session "
+        "picks it up with lcm_mail_read. The recipient does not need to exist "
+        "or be running — this is a mailbox, not a handshake. Requires config "
+        "session_mail_enabled."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "to_session": {
+                "type": "string",
+                "description": "Recipient session id.",
+            },
+            "subject": {
+                "type": "string",
+                "description": "Short subject line.",
+            },
+            "body": {
+                "type": "string",
+                "description": "Message body.",
+            },
+        },
+        "required": ["to_session", "subject", "body"],
+    },
+}
+
+LCM_MAIL_READ = {
+    "name": "lcm_mail_read",
+    "description": (
+        "Deliver the current session's inbox from the cross-session mail drop: "
+        "every message addressed to this session, optionally filtered by "
+        "sender. Delete-on-read — delivered messages are removed, so a second "
+        "read sees only mail that arrived in between. Requires config "
+        "session_mail_enabled."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "from_session": {
+                "type": "string",
+                "description": "Optional sender filter.",
+            },
+        },
+        "required": [],
+    },
+}

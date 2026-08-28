@@ -113,6 +113,10 @@ from .schemas import (
     LCM_MEMORY_ADD,
     LCM_MEMORY_GET,
     LCM_MEMORY_INDEX,
+    LCM_SESSION_EXPORT,
+    LCM_SESSION_IMPORT,
+    LCM_MAIL_SEND,
+    LCM_MAIL_READ,
 )
 from .sanitize import (
     _clean_active_assistant_message,
@@ -3680,6 +3684,10 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
             LCM_MEMORY_ADD,
             LCM_MEMORY_GET,
             LCM_MEMORY_INDEX,
+            LCM_SESSION_EXPORT,
+            LCM_SESSION_IMPORT,
+            LCM_MAIL_SEND,
+            LCM_MAIL_READ,
         ]
 
     def handle_tool_call(self, name: str, args: Dict[str, Any], **kwargs) -> str:
@@ -3724,6 +3732,10 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
             "lcm_memory_add": lcm_tools.lcm_memory_add,
             "lcm_memory_get": lcm_tools.lcm_memory_get,
             "lcm_memory_index": lcm_tools.lcm_memory_index,
+            "lcm_session_export": lcm_tools.lcm_session_export,
+            "lcm_session_import": lcm_tools.lcm_session_import,
+            "lcm_mail_send": lcm_tools.lcm_mail_send,
+            "lcm_mail_read": lcm_tools.lcm_mail_read,
         }
         handler = handlers.get(name)
         if handler:

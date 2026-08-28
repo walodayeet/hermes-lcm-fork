@@ -425,6 +425,10 @@ ENV_FIELD_SPECS: tuple[_EnvFieldSpec, ...] = (
     _EnvFieldSpec("intake_gate_enabled", "LCM_INTAKE_GATE_ENABLED", bool),
     _EnvFieldSpec("intake_gate_model", "LCM_INTAKE_GATE_MODEL", str),
     _EnvFieldSpec("intake_gate_prompt", "LCM_INTAKE_GATE_PROMPT", str),
+    _EnvFieldSpec("session_portability_enabled", "LCM_SESSION_PORTABILITY_ENABLED", bool),
+    _EnvFieldSpec("session_portable_output_path", "LCM_SESSION_PORTABLE_OUTPUT_PATH", str),
+    _EnvFieldSpec("session_mail_enabled", "LCM_SESSION_MAIL_ENABLED", bool),
+    _EnvFieldSpec("session_mail_dir", "LCM_SESSION_MAIL_DIR", str),
 )
 
 _PARSER_BY_TYPE = {
@@ -596,6 +600,19 @@ class LCMConfig:
     intake_gate_model: str = ""
     # Custom gate prompt (empty = built-in "would future-me act differently?" prompt).
     intake_gate_prompt: str = ""
+
+    # -- Session portability (feature I) ---
+    # Export/import are explicit ops; this only gates the default export dir
+    # creation and the lcm_session_export/import tool responses.
+    session_portability_enabled: bool = False
+    # Directory for portable session bundles (empty = auto: ~/.hermes/lcm-sessions/).
+    session_portable_output_path: str = ""
+
+    # -- Cross-session mail (feature J) ---
+    # Lightweight file-per-message mail-drop between parallel sessions.
+    session_mail_enabled: bool = False
+    # Directory for mail-drop files (empty = auto: ~/.hermes/lcm-mail/).
+    session_mail_dir: str = ""
 
     # -- Sensitive-pattern handling ---
     # Disabled by default. When enabled, named patterns redact matching secrets

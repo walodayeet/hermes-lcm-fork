@@ -7219,3 +7219,112 @@ def lcm_doctor(args: Dict[str, Any], **kwargs) -> str:
         "checks": checks,
         "guidance": doctor_guidance_for_checks(checks),
     })
+
+
+def lcm_session_export(args: Dict[str, Any], **kwargs) -> str:
+    """Export one session's lossless LCM state to a portable SQLite bundle."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    from .portable_session import export_session
+
+    session_id = args.get("session_id")
+    output_path = args.get("output_path")
+    if session_id is not None and not isinstance(session_id, str):
+        return json.dumps({"error": "session_id must be a string"})
+    if output_path is not None and not isinstance(output_path, str):
+        return json.dumps({"error": "output_path must be a string"})
+    try:
+        return json.dumps(
+            export_session(
+                engine,
+                session_id=str(session_id or ""),
+                output_path=str(output_path or ""),
+            ),
+            default=str,
+        )
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_session_export failed: {exc}"})
+
+
+def lcm_session_import(args: Dict[str, Any], **kwargs) -> str:
+    """Restore a portable session bundle into the live LCM store."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    from .portable_session import import_session
+
+    bundle_path = args.get("bundle_path")
+    if bundle_path is None:
+        return json.dumps({"error": "bundle_path is required"})
+    if not isinstance(bundle_path, str):
+        return json.dumps({"error": "bundle_path must be a string"})
+    overwrite = bool(args.get("overwrite", False))
+    try:
+        return json.dumps(
+            import_session(engine, bundle_path=bundle_path, overwrite=overwrite),
+            default=str,
+        )
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_session_import failed: {exc}"})
+
+
+def lcm_mail_send(args: Dict[str, Any], **kwargs) -> str:
+    """Leave one JSON message for another session in the cross-session mail drop."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    if not getattr(engine._config, "session_mail_enabled", False):
+        return json.dumps({
+            "ok": False,
+            "disabled": True,
+            "error": "session mail is disabled (config session_mail_enabled=false)",
+        })
+    from .session_mail import send_mail
+
+    to_session = args.get("to_session")
+    if to_session is None or not isinstance(to_session, str):
+        return json.dumps({"error": "to_session must be a string"})
+    subject = args.get("subject")
+    body = args.get("body")
+    if subject is not None and not isinstance(subject, str):
+        return json.dumps({"error": "subject must be a string"})
+    if body is not None and not isinstance(body, str):
+        return json.dumps({"error": "body must be a string"})
+    try:
+        return json.dumps(
+            send_mail(
+                engine,
+                to_session=to_session,
+                subject=str(subject or ""),
+                body=str(body or ""),
+            ),
+            default=str,
+        )
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_mail_send failed: {exc}"})
+
+
+def lcm_mail_read(args: Dict[str, Any], **kwargs) -> str:
+    """Deliver the current session's inbox from the cross-session mail drop."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    if not getattr(engine._config, "session_mail_enabled", False):
+        return json.dumps({
+            "ok": False,
+            "disabled": True,
+            "error": "session mail is disabled (config session_mail_enabled=false)",
+        })
+    from .session_mail import read_mail
+
+    from_session = args.get("from_session")
+    if from_session is not None and not isinstance(from_session, str):
+        return json.dumps({"error": "from_session must be a string"})
+    try:
+        return json.dumps(
+            read_mail(engine, from_session=str(from_session or "")),
+            default=str,
+        )
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_mail_read failed: {exc}"})

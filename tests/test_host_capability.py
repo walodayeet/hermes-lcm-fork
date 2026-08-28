@@ -30,6 +30,10 @@ EXPECTED_LCM_TOOLS = {
     "lcm_memory_add",
     "lcm_memory_get",
     "lcm_memory_index",
+    "lcm_session_export",
+    "lcm_session_import",
+    "lcm_mail_send",
+    "lcm_mail_read",
 }
 
 

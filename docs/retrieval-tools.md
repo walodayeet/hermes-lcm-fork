@@ -49,6 +49,10 @@ is the active context engine.
 | `lcm_memory_add` | Add/overwrite a typed memory entry as a markdown file (types: user/feedback/project/reference) with a one-line-per-entry INDEX.md. |
 | `lcm_memory_get` | Read a typed memory entry by slug. |
 | `lcm_memory_index` | List typed memory entries (all types or one type). |
+| `lcm_session_export` | Export one session's lossless state to a portable SQLite bundle (+ session.json manifest) for import on another machine. |
+| `lcm_session_import` | Restore a portable session bundle into this store (refuses an existing session unless overwrite=true). |
+| `lcm_mail_send` | Leave one JSON message for another session in the cross-session mail drop. |
+| `lcm_mail_read` | Deliver this session's inbox from the mail drop (delete-on-read). |
 
 ### Retrieval contract
 

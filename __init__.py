@@ -339,6 +339,10 @@ def register(ctx):
         LCM_MEMORY_ADD,
         LCM_MEMORY_GET,
         LCM_MEMORY_INDEX,
+        LCM_SESSION_EXPORT,
+        LCM_SESSION_IMPORT,
+        LCM_MAIL_SEND,
+        LCM_MAIL_READ,
     )
 
     config = LCMConfig.from_env()
@@ -461,6 +465,10 @@ def register(ctx):
         ("lcm_memory_add", LCM_MEMORY_ADD, "💾"),
         ("lcm_memory_get", LCM_MEMORY_GET, "📖"),
         ("lcm_memory_index", LCM_MEMORY_INDEX, "🗂️"),
+        ("lcm_session_export", LCM_SESSION_EXPORT, "📤"),
+        ("lcm_session_import", LCM_SESSION_IMPORT, "📥"),
+        ("lcm_mail_send", LCM_MAIL_SEND, "✉️"),
+        ("lcm_mail_read", LCM_MAIL_READ, "📬"),
     ]
     register_tool = getattr(ctx, "register_tool", None)
     if callable(register_tool) and _host_forwards_registered_tool_messages(ctx):
