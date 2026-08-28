@@ -6464,6 +6464,30 @@ def lcm_status(args: Dict[str, Any], **kwargs) -> str:
         "last_reasoning_tokens": engine.last_reasoning_tokens,
         "cache_metrics_available": engine.cache_metrics_available,
         "cache_read_ratio": round(engine.cache_read_ratio, 4),
+        "compaction_cost_estimate_tokens": int(
+            getattr(engine, "_compaction_cost_estimate_tokens", 0) or 0
+        ),
+        "compaction_cost_warned": int(
+            getattr(engine, "_compaction_cost_warned", 0) or 0
+        ),
+        "compaction_cost_warn_enabled": bool(
+            getattr(engine._config, "compaction_cost_warn_enabled", True)
+        ),
+        "compaction_cost_warn_tokens": int(
+            getattr(engine._config, "compaction_cost_warn_tokens", 200_000) or 0
+        ),
+        "stale_context_days": int(
+            getattr(engine._config, "stale_context_days", 30) or 30
+        ),
+        "checkpoint": {
+            "enabled": bool(getattr(engine._config, "checkpoint_enabled", True)),
+            "pressure_ratio": float(
+                getattr(engine._config, "checkpoint_pressure_ratio", 0.65) or 0.0
+            ),
+            "written_session_id": str(
+                getattr(engine, "_checkpoint_written_session_id", "") or ""
+            ),
+        },
         "store": {
             "messages": store_messages,
             "estimated_tokens": store_tokens,
@@ -6538,6 +6562,48 @@ def lcm_status(args: Dict[str, Any], **kwargs) -> str:
         "lifecycle": lifecycle,
         "lifecycle_fragmentation": lifecycle_fragmentation,
     })
+
+
+def lcm_audit_context(args: Dict[str, Any], **kwargs) -> str:
+    """Audit LCM-managed context files for staleness (read-only)."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    try:
+        from .maintenance import audit_stale_context_files
+
+        raw_days = args.get("stale_days")
+        stale_days = None
+        if isinstance(raw_days, (int, float)) and not isinstance(raw_days, bool):
+            stale_days = int(raw_days)
+        result = audit_stale_context_files(
+            engine,
+            stale_days=stale_days,
+        )
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_audit_context failed: {exc}"})
+    return json.dumps(result, default=str)
+
+
+def lcm_checkpoint(args: Dict[str, Any], **kwargs) -> str:
+    """Read or update the per-session pre-compaction checkpoint file."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    from .checkpoint import read_checkpoint_file, update_checkpoint_note
+
+    action = str(args.get("action") or "read").strip().lower()
+    try:
+        if action == "write":
+            note = args.get("note")
+            if not isinstance(note, str) or not note.strip():
+                return json.dumps({"error": "action=write requires a non-empty 'note' string"})
+            return json.dumps(update_checkpoint_note(engine, note))
+        if action == "read":
+            return json.dumps(read_checkpoint_file(engine))
+        return json.dumps({"error": f"unknown action '{action}'; expected read|write"})
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_checkpoint failed: {exc}"})
 
 
 def lcm_doctor(args: Dict[str, Any], **kwargs) -> str:

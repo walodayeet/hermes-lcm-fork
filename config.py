@@ -332,6 +332,12 @@ ENV_FIELD_SPECS: tuple[_EnvFieldSpec, ...] = (
     _EnvFieldSpec("extraction_enabled", "LCM_EXTRACTION_ENABLED", bool),
     _EnvFieldSpec("extraction_model", "LCM_EXTRACTION_MODEL", str),
     _EnvFieldSpec("extraction_output_path", "LCM_EXTRACTION_OUTPUT_PATH", str),
+    _EnvFieldSpec("compaction_cost_warn_enabled", "LCM_COMPACTION_COST_WARN_ENABLED", bool),
+    _EnvFieldSpec("compaction_cost_warn_tokens", "LCM_COMPACTION_COST_WARN_TOKENS", int),
+    _EnvFieldSpec("stale_context_days", "LCM_STALE_CONTEXT_DAYS", int),
+    _EnvFieldSpec("checkpoint_enabled", "LCM_CHECKPOINT_ENABLED", bool),
+    _EnvFieldSpec("checkpoint_pressure_ratio", "LCM_CHECKPOINT_PRESSURE_RATIO", float),
+    _EnvFieldSpec("checkpoint_output_path", "LCM_CHECKPOINT_OUTPUT_PATH", str),
     _EnvFieldSpec("assertions_enabled", "LCM_ASSERTIONS_ENABLED", bool),
     _EnvFieldSpec("query_views_enabled", "LCM_QUERY_VIEWS_ENABLED", bool),
     _EnvFieldSpec(
@@ -523,6 +529,29 @@ class LCMConfig:
     extraction_model: str = ""
     # Directory for daily extraction files (empty = auto: ~/.hermes/lcm-extractions/)
     extraction_output_path: str = ""
+
+    # -- Pre-compaction cost awareness ---
+    # A compaction pass is an extra LLM call over the same source context.
+    # When the summarization source estimate reaches this many tokens and
+    # compaction_cost_warn_enabled is on, log a warning and increment the
+    # lcm_status cost-warn metric (0 = disabled).
+    compaction_cost_warn_enabled: bool = True
+    compaction_cost_warn_tokens: int = 200_000
+
+    # -- Stale injected-context audit ---
+    # Age in days after which an LCM-managed context file (externalized
+    # payloads, extraction outputs, checkpoints) is flagged stale by
+    # lcm_audit_context.
+    stale_context_days: int = 30
+
+    # -- Pre-compaction checkpoint ---
+    # Write a per-session state/mistakes handoff file once assembly pressure
+    # first crosses this fraction of the context window, before auto-compact
+    # dispatches its summarization call (0.0 = disabled).
+    checkpoint_enabled: bool = True
+    checkpoint_pressure_ratio: float = 0.65
+    # Directory for checkpoint files (empty = auto: ~/.hermes/lcm-checkpoints/)
+    checkpoint_output_path: str = ""
 
     # -- V4 assertion sidecar --
     # Materializes the rebuildable assertion tables in the same profile lcm.db.

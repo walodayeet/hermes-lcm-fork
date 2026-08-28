@@ -18,3 +18,5 @@ provides_tools:
   - lcm_status
   - lcm_inspect
   - lcm_doctor
+  - lcm_audit_context
+  - lcm_checkpoint

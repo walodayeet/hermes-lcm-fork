@@ -396,6 +396,14 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
         self._assertion_extraction_last_duration_ms = 0.0
         self._assertion_extraction_last_error = ""
         self._assertion_extraction_last_model = ""
+        # Batch-1 compaction cost awareness: estimate + warn counter for the
+        # extra summarization LLM call a compaction pass is about to dispatch.
+        self._compaction_cost_metrics_lock = threading.RLock()
+        self._compaction_cost_estimate_tokens = 0
+        self._compaction_cost_warned = 0
+        # Session id for which the pre-compaction checkpoint file was written;
+        # write-once-per-session, then only explicit lcm_checkpoint writes.
+        self._checkpoint_written_session_id = ""
 
         db_path = self._resolve_db_path(hermes_home)
         self._bind_storage(db_path, hermes_home)
@@ -3684,6 +3692,8 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
             "lcm_status": lcm_tools.lcm_status,
             "lcm_inspect": lcm_tools.lcm_inspect,
             "lcm_doctor": lcm_tools.lcm_doctor,
+            "lcm_audit_context": lcm_tools.lcm_audit_context,
+            "lcm_checkpoint": lcm_tools.lcm_checkpoint,
         }
         handler = handlers.get(name)
         if handler:
@@ -4810,6 +4820,67 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
         except Exception as e:
             logger.warning("Pre-compaction extraction failed (non-blocking): %s", e)
 
+    def _warn_on_compaction_cost(self, estimated_source_tokens: int) -> None:
+        """Surface the token cost of an imminent compaction summarization call.
+
+        A compaction pass is an extra LLM call over the same source context;
+        at very large contexts that request is enormous and, to keep the
+        prompt prefix cache-hit, must run on the same model. We log a warning
+        and increment the lcm_status ``compaction_cost_warned`` metric when
+        the estimated source tokens cross compaction_cost_warn_tokens.
+        """
+        if not self._config.compaction_cost_warn_enabled or estimated_source_tokens <= 0:
+            return
+        with self._compaction_cost_metrics_lock:
+            self._compaction_cost_estimate_tokens = int(estimated_source_tokens)
+            warn_tokens = int(self._config.compaction_cost_warn_tokens or 0)
+            if warn_tokens > 0 and estimated_source_tokens >= warn_tokens:
+                self._compaction_cost_warned += 1
+                logger.warning(
+                    "LCM compaction summarization call will span ~%d source tokens "
+                    "(warn threshold %d): a large same-model LLM request. Keep the "
+                    "session warm so the replayed prefix stays prompt-cache-hit.",
+                    estimated_source_tokens,
+                    warn_tokens,
+                )
+
+    def _maybe_write_pre_compaction_checkpoint(
+        self,
+        messages: List[Dict[str, Any]],
+        *,
+        observed_tokens: Optional[int] = None,
+        pressure_ratio: Optional[float] = None,
+    ) -> None:
+        """Write the per-session checkpoint file once pressure first crosses the ratio.
+
+        Fire-and-forget: never raises, never blocks compaction, and writes at
+        most once per session (subsequent auto-compact turns are no-ops until
+        the session id changes or the model explicitly rewrites via
+        ``lcm_checkpoint``).
+        """
+        config = self._config
+        if not config.checkpoint_enabled or config.checkpoint_pressure_ratio <= 0:
+            return
+        session_id = self._session_id or ""
+        if session_id and self._checkpoint_written_session_id == session_id:
+            return
+        if pressure_ratio is None:
+            pressure_ratio = self._budget_pressure_ratio(
+                observed_tokens=observed_tokens,
+                messages=messages,
+            )
+        if pressure_ratio is None or pressure_ratio < config.checkpoint_pressure_ratio:
+            return
+        from .checkpoint import write_pre_compaction_checkpoint
+
+        result = write_pre_compaction_checkpoint(
+            self,
+            pressure_ratio=pressure_ratio,
+            fresh_tail_pointer=self._fresh_tail_start(messages) if messages else 0,
+        )
+        if result.get("written") or result.get("already_exists"):
+            self._checkpoint_written_session_id = session_id
+
     def _run_assertion_extraction_batch(
         self,
         db_path: str,
@@ -5512,6 +5583,9 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
             if remaining_seconds <= 0:
                 raise TimeoutError("threshold full sweep time budget exhausted")
             timeout_seconds = min(timeout_seconds, remaining_seconds)
+        # Pre-compaction cost awareness: this condensation pass is about to
+        # dispatch one more same-model summarization LLM call over source_tokens.
+        self._warn_on_compaction_cost(source_tokens)
         summary_text, level = summarize_with_escalation(
             text=combined_text,
             source_tokens=source_tokens,

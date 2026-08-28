@@ -710,6 +710,15 @@ class CompactionMixin:
                 _level = 0
                 _rescue_attempts = 0
             else:
+                # Batch-1 pre-compaction hooks (cost awareness + checkpoint):
+                # estimate the token cost of the imminent summarization call
+                # and, on first pressure crossing, persist the per-session
+                # handoff file before the summarize dispatch.
+                self._warn_on_compaction_cost(count_messages_tokens(summary_input_chunk))
+                self._maybe_write_pre_compaction_checkpoint(
+                    summary_input_chunk,
+                    observed_tokens=observed_prompt_tokens,
+                )
                 # Pre-compaction extraction: best-effort, never blocks compaction.
                 # Use the same dependency-filtered view as summarization so ignored
                 # turns cannot leak through derived assistant/tool replies.

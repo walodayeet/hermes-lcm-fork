@@ -4,7 +4,13 @@ This repo also publishes GitHub Releases. This file is the repo-root release sur
 
 ## Unreleased
 
-No additional changes yet.
+- Batch-1 operator features: pre-compaction cost awareness (warn + lcm_status
+  metric when a compaction summarization call would span
+  `compaction_cost_warn_tokens`), the read-only stale injected-context audit
+  tool `lcm_audit_context` (externalized/extraction/checkpoint files older
+  than `stale_context_days`), and the pre-compaction per-session checkpoint
+  file + `lcm_checkpoint` tool written once when assembly pressure first
+  crosses `checkpoint_pressure_ratio` (default 0.65) ahead of auto-compact.
 
 ## v0.21.0-rc2 - 2026-08-05
 

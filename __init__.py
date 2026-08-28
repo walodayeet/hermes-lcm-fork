@@ -330,6 +330,8 @@ def register(ctx):
         LCM_STATUS,
         LCM_INSPECT,
         LCM_DOCTOR,
+        LCM_AUDIT_CONTEXT,
+        LCM_CHECKPOINT,
     )
 
     config = LCMConfig.from_env()
@@ -443,6 +445,8 @@ def register(ctx):
         ("lcm_status", LCM_STATUS, "💚"),
         ("lcm_inspect", LCM_INSPECT, "🧭"),
         ("lcm_doctor", LCM_DOCTOR, "🏥"),
+        ("lcm_audit_context", LCM_AUDIT_CONTEXT, "🕵️"),
+        ("lcm_checkpoint", LCM_CHECKPOINT, "📍"),
     ]
     register_tool = getattr(ctx, "register_tool", None)
     if callable(register_tool) and _host_forwards_registered_tool_messages(ctx):

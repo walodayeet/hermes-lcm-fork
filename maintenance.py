@@ -14,6 +14,9 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
+from .checkpoint import checkpoint_dir
+from .externalize import get_large_output_storage_dir
+
 
 def flush_engine_connections(engine) -> None:
     """Commit pending writes on every SQLite connection the engine owns.
@@ -128,4 +131,126 @@ def rotate_backup_database(engine) -> dict[str, Any]:
         "db_path": db_path,
         "backup_path": backup_path,
         "backup_size": backup_size,
+    }
+
+
+def _extraction_output_dir(engine) -> Path:
+    config = getattr(engine, "_config", None)
+    configured = getattr(config, "extraction_output_path", "") or ""
+    if configured:
+        return Path(configured).expanduser()
+    base = (
+        Path(getattr(engine, "_hermes_home", "")).expanduser()
+        if getattr(engine, "_hermes_home", "")
+        else Path("~/.hermes").expanduser()
+    )
+    return base / "lcm-extractions"
+
+
+def _assertion_sources_presence(engine) -> dict[str, Any]:
+    """Best-effort lcm_assertion_sources coverage for the audit.
+
+    Assertion rows reference messages by store id, not file paths, so a
+    per-file "referenced" check is unavailable; the audit reports table
+    presence + row count and skips per-file reference flagging with a note.
+    """
+    store = getattr(engine, "_store", None)
+    if store is None:
+        return {
+            "available": False,
+            "note": "assertion store unavailable; per-file reference check skipped",
+            "rows": 0,
+        }
+    try:
+        conn = store.connection
+        has_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='lcm_assertion_sources'"
+        ).fetchone()
+        if not has_table:
+            return {
+                "available": False,
+                "note": "lcm_assertion_sources table not materialized; per-file reference check skipped",
+                "rows": 0,
+            }
+        rows = int(conn.execute("SELECT COUNT(*) FROM lcm_assertion_sources").fetchone()[0])
+        return {
+            "available": True,
+            "note": "assertion rows reference store ids, not file paths; per-file reference flagging unavailable by schema",
+            "rows": rows,
+        }
+    except Exception as exc:
+        return {
+            "available": False,
+            "note": f"assertion source query failed; per-file reference check skipped: {exc}",
+            "rows": 0,
+        }
+
+
+def audit_stale_context_files(engine, *, stale_days: int | None = None) -> dict[str, Any]:
+    """Read-only audit of LCM-managed context files (batch-1 feature B).
+
+    Scans the large-output externalization dir, the pre-compaction extraction
+    dir, and the pre-compaction checkpoint dir, reporting per-file path, mtime,
+    bytes, and age; flags files older than ``stale_days`` (default from config
+    ``stale_context_days``). Never deletes or modifies anything.
+    """
+    config = getattr(engine, "_config", None)
+    if stale_days is None:
+        stale_days = int(getattr(config, "stale_context_days", 30) or 30)
+    hermes_home = getattr(engine, "_hermes_home", "") or ""
+
+    directories: list[tuple[str, Path]] = []
+    try:
+        directories.append(
+            (
+                "externalized_outputs",
+                get_large_output_storage_dir(config, hermes_home, create=False),
+            )
+        )
+    except Exception:
+        pass
+    directories.append(("extractions", _extraction_output_dir(engine)))
+    try:
+        directories.append(("checkpoints", checkpoint_dir(config, hermes_home)))
+    except Exception:
+        pass
+
+    files: list[dict[str, Any]] = []
+    for kind, directory in directories:
+        if not directory.exists():
+            continue
+        try:
+            entries = sorted(
+                (p for p in directory.rglob("*") if p.is_file()),
+                key=lambda p: p.stat().st_mtime,
+            )
+        except OSError:
+            continue
+        for path in entries:
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            age_days = (datetime.now().timestamp() - stat.st_mtime) / 86400.0
+            files.append(
+                {
+                    "path": str(path),
+                    "kind": kind,
+                    "mtime": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+                    "bytes": stat.st_size,
+                    "age_days": round(age_days, 2),
+                    "stale": age_days > max(0, stale_days),
+                }
+            )
+
+    stale_files = [f for f in files if f["stale"]]
+    return {
+        "ok": True,
+        "stale_context_days": stale_days,
+        "scanned_directories": [str(p) for _, p in directories],
+        "files": files,
+        "stale_count": len(stale_files),
+        "total_count": len(files),
+        "stale_files": stale_files,
+        "assertion_sources": _assertion_sources_presence(engine),
     }

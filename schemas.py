@@ -1139,6 +1139,58 @@ LCM_DOCTOR = {
     },
 }
 
+LCM_AUDIT_CONTEXT = {
+    "name": "lcm_audit_context",
+    "description": (
+        "Audit LCM-managed context files for staleness: large externalized tool "
+        "outputs, pre-compaction extraction files, and pre-compaction checkpoint "
+        "files. Reports per-file path, mtime, size, and age, and flags files "
+        "older than the configured stale_context_days (default 30). Use this to "
+        "find stale agent-written context files that may still be believed at "
+        "session start. Read-only: never deletes or modifies any file."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "stale_days": {
+                "type": "integer",
+                "description": "Override the staleness threshold in days. Defaults to config stale_context_days.",
+            },
+        },
+        "required": [],
+    },
+}
+
+LCM_CHECKPOINT = {
+    "name": "lcm_checkpoint",
+    "description": (
+        "Read or update the per-session pre-compaction checkpoint file for the "
+        "current session. The file is written automatically once when context "
+        "pressure first crosses checkpoint_pressure_ratio (default 0.65) ahead "
+        "of auto-compaction, and carries a mutable notes section for recording "
+        "current state and mistakes before compaction fires. action=read returns "
+        "the file contents; action=write replaces the notes section with note. "
+        "Use write to keep the handoff current; auto-write happens only once per "
+        "session."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "action": {
+                "type": "string",
+                "enum": ["read", "write"],
+                "description": "read returns the checkpoint file; write replaces its notes section.",
+                "default": "read",
+            },
+            "note": {
+                "type": "string",
+                "description": "Required for action=write: the new current-state/mistakes note text.",
+            },
+        },
+        "required": ["action"],
+    },
+}
+
 LCM_EXPAND_QUERY = {
     "name": "lcm_expand_query",
     "description": (
