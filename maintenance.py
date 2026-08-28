@@ -9,13 +9,64 @@ formatting, and the store/dag/lifecycle connection handling lives in one place.
 
 from __future__ import annotations
 
+import hashlib
+import logging
 from datetime import datetime
 from pathlib import Path
 import sqlite3
 from typing import Any
 
 from .checkpoint import checkpoint_dir
+from .db_bootstrap import ensure_file_checksum_tables
 from .externalize import get_large_output_storage_dir
+
+logger = logging.getLogger(__name__)
+
+
+def _sha256_of_file(path: Path, size: int) -> str:
+    """Hash a file's bytes in bounded chunks. ``size`` is passed for symmetry
+    with the audit loop and to avoid re-stat."""
+    hasher = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def record_file_checksum(conn, path: str, sha256: str, size: int, mtime: float) -> None:
+    """Upsert one file's indexed checksum row (batch-2 feature F)."""
+    ensure_file_checksum_tables(conn)
+    conn.execute(
+        "INSERT INTO lcm_file_checksums (path, sha256, size, mtime, updated_at)"
+        " VALUES (?, ?, ?, ?, ?)"
+        " ON CONFLICT(path) DO UPDATE SET"
+        " sha256 = excluded.sha256, size = excluded.size,"
+        " mtime = excluded.mtime, updated_at = excluded.updated_at",
+        (str(path), sha256, int(size), float(mtime), datetime.now().timestamp()),
+    )
+
+
+def file_changed_since_index(conn, path: str, sha256: str, size: int, mtime: float) -> bool:
+    """Return True when the file's content/stat no longer matches the index.
+
+    Read-only on the source file. A missing row counts as changed (not yet
+    indexed); any mismatch in sha256/size/mtime counts as changed.
+    """
+    ensure_file_checksum_tables(conn)
+    row = conn.execute(
+        "SELECT sha256, size, mtime FROM lcm_file_checksums WHERE path = ?",
+        (str(path),),
+    ).fetchone()
+    if row is None:
+        return True
+    return not (
+        row[0] == sha256
+        and int(row[1]) == int(size)
+        and abs(float(row[2]) - float(mtime)) < 1e-6
+    )
 
 
 def flush_engine_connections(engine) -> None:
@@ -216,6 +267,16 @@ def audit_stale_context_files(engine, *, stale_days: int | None = None) -> dict[
         pass
 
     files: list[dict[str, Any]] = []
+    checksum_enabled = bool(getattr(config, "checksum_staleness_enabled", True))
+    checksum_max_bytes = int(getattr(config, "checksum_max_bytes", 1_000_000) or 0)
+    checksum_conn = None
+    if checksum_enabled:
+        try:
+            checksum_conn = getattr(engine, "_store", None).connection
+        except Exception:
+            checksum_conn = None
+    checksum_changed_total = 0
+    checksum_skipped_total = 0
     for kind, directory in directories:
         if not directory.exists():
             continue
@@ -232,16 +293,39 @@ def audit_stale_context_files(engine, *, stale_days: int | None = None) -> dict[
             except OSError:
                 continue
             age_days = (datetime.now().timestamp() - stat.st_mtime) / 86400.0
-            files.append(
-                {
-                    "path": str(path),
-                    "kind": kind,
-                    "mtime": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
-                    "bytes": stat.st_size,
-                    "age_days": round(age_days, 2),
-                    "stale": age_days > max(0, stale_days),
-                }
-            )
+            file_info: dict[str, Any] = {
+                "path": str(path),
+                "kind": kind,
+                "mtime": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+                "bytes": stat.st_size,
+                "age_days": round(age_days, 2),
+                "stale": age_days > max(0, stale_days),
+                "checksum_changed": False,
+                "checksum_skipped": False,
+            }
+            # Batch-2 feature F: content-level staleness. Read-only on the
+            # source file; only the index row in lcm.db is written.
+            if checksum_conn is not None:
+                try:
+                    ensure_file_checksum_tables(checksum_conn)
+                    if stat.st_size > checksum_max_bytes > 0:
+                        file_info["checksum_skipped"] = True
+                        checksum_skipped_total += 1
+                    else:
+                        sha256 = _sha256_of_file(path, stat.st_size)
+                        changed = file_changed_since_index(
+                            checksum_conn, str(path), sha256, stat.st_size, stat.st_mtime
+                        )
+                        file_info["checksum_changed"] = changed
+                        if changed:
+                            checksum_changed_total += 1
+                        record_file_checksum(
+                            checksum_conn, str(path), sha256, stat.st_size, stat.st_mtime
+                        )
+                except sqlite3.Error as exc:
+                    logger.warning("checksum audit failed for %s: %s", path, exc)
+                    file_info["checksum_error"] = str(exc)
+            files.append(file_info)
 
     stale_files = [f for f in files if f["stale"]]
     return {
@@ -252,5 +336,7 @@ def audit_stale_context_files(engine, *, stale_days: int | None = None) -> dict[
         "stale_count": len(stale_files),
         "total_count": len(files),
         "stale_files": stale_files,
+        "checksum_changed_count": checksum_changed_total,
+        "checksum_skipped_count": checksum_skipped_total,
         "assertion_sources": _assertion_sources_presence(engine),
     }

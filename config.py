@@ -415,6 +415,13 @@ ENV_FIELD_SPECS: tuple[_EnvFieldSpec, ...] = (
     _EnvFieldSpec("rollup_aggregate_max_tokens", "LCM_ROLLUP_AGGREGATE_MAX_TOKENS", int),
     _EnvFieldSpec("rollup_builds_per_pass", "LCM_ROLLUP_BUILDS_PER_PASS", int),
     _EnvFieldSpec("rollup_maintenance_budget_ms", "LCM_ROLLUP_MAINTENANCE_BUDGET_MS", int),
+    _EnvFieldSpec("rules_registry_enabled", "LCM_RULES_REGISTRY_ENABLED", bool),
+    _EnvFieldSpec("rules_registry_session_cap", "LCM_RULES_REGISTRY_SESSION_CAP", int),
+    _EnvFieldSpec("typed_memory_enabled", "LCM_TYPED_MEMORY_ENABLED", bool),
+    _EnvFieldSpec("typed_memory_index_lines", "LCM_TYPED_MEMORY_INDEX_LINES", int),
+    _EnvFieldSpec("typed_memory_output_path", "LCM_TYPED_MEMORY_OUTPUT_PATH", str),
+    _EnvFieldSpec("checksum_staleness_enabled", "LCM_CHECKSUM_STALENESS_ENABLED", bool),
+    _EnvFieldSpec("checksum_max_bytes", "LCM_CHECKSUM_MAX_BYTES", int),
 )
 
 _PARSER_BY_TYPE = {
@@ -797,6 +804,28 @@ class LCMConfig:
     # Best-effort wall-clock budget checked between builds. A slow summarizer
     # may finish its current build and leave later rollups lagging until a future pass.
     rollup_maintenance_budget_ms: int = 5_000
+
+    # -- Standing-rules registry (batch-2 feature D) ---
+    # Rules survive compaction in their own table (NOT the summary DAG). The
+    # assembly-time injection appends a compact block when enabled.
+    rules_registry_enabled: bool = True
+    # Per-session cap on active rules (per-session_id).
+    rules_registry_session_cap: int = 64
+
+    # -- Typed memory files (batch-2 feature E) ---
+    # File-based (markdown) durable memory: dir per type, one-line boot index.
+    typed_memory_enabled: bool = True
+    # Cap on INDEX.md lines rendered at boot injection.
+    typed_memory_index_lines: int = 24
+    # Directory for typed memory files (empty = auto: ~/.hermes/lcm-typed-memory/)
+    typed_memory_output_path: str = ""
+
+    # -- File-checksum staleness (batch-2 feature F) ---
+    # Detect content changes (sha256/size/mtime) of indexed context files.
+    checksum_staleness_enabled: bool = True
+    # Files larger than this many bytes are skipped by the checksum path —
+    # hashing huge files on every audit is not worth it.
+    checksum_max_bytes: int = 1_000_000
 
     # -- Diagnostics ---
     # Field-level provenance for values loaded through from_env(). Manual

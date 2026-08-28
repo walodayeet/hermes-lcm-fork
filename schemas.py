@@ -1191,6 +1191,143 @@ LCM_CHECKPOINT = {
     },
 }
 
+LCM_RULE_ADD = {
+    "name": "lcm_rule_add",
+    "description": (
+        "Add a standing rule to the per-session rules registry. Rules survive "
+        "compaction (they live in their own table, never the summary DAG) and "
+        "are re-injected into the active context at assembly time, so a rule "
+        "added here keeps applying across compactions. Cap per session is "
+        "config.rules_registry_session_cap (default 64)."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "session_id": {
+                "type": "string",
+                "description": "Session the rule belongs to. Defaults to the current session.",
+            },
+            "rule_text": {
+                "type": "string",
+                "description": "The standing rule text (e.g. 'always cite the source file path').",
+            },
+            "source_message_id": {
+                "type": "integer",
+                "description": "Optional originating message id for auditability.",
+            },
+        },
+        "required": ["rule_text"],
+    },
+}
+
+LCM_RULE_LIST = {
+    "name": "lcm_rule_list",
+    "description": (
+        "List active standing rules (optionally for one session). Rules live "
+        "in the rules registry and survive compaction."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "session_id": {
+                "type": "string",
+                "description": "Restrict to this session. Empty = all sessions.",
+            },
+        },
+        "required": [],
+    },
+}
+
+LCM_RULE_INVALIDATE = {
+    "name": "lcm_rule_invalidate",
+    "description": (
+        "Mark a standing rule inactive (soft delete; the row is kept for "
+        "audit). Use lcm_rule_list to find the rule_id first."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "rule_id": {
+                "type": "integer",
+                "description": "The rule_id of the active rule to invalidate.",
+            },
+        },
+        "required": ["rule_id"],
+    },
+}
+
+LCM_MEMORY_ADD = {
+    "name": "lcm_memory_add",
+    "description": (
+        "Add (or overwrite) a typed memory entry as a markdown file: one "
+        "directory per type (user/feedback/project/reference), one file per "
+        "entry, with a regenerated one-line-per-entry INDEX.md. File-based, so "
+        "entries survive compaction trivially and are re-injected as a capped "
+        "boot index."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "type": {
+                "type": "string",
+                "enum": ["user", "feedback", "project", "reference"],
+                "description": "Memory type/category.",
+            },
+            "title": {
+                "type": "string",
+                "description": "Entry title; slugifies into the file name.",
+            },
+            "body": {
+                "type": "string",
+                "description": "Free-form markdown body.",
+            },
+        },
+        "required": ["type", "title", "body"],
+    },
+}
+
+LCM_MEMORY_GET = {
+    "name": "lcm_memory_get",
+    "description": (
+        "Read a typed memory entry by slug (searches all types when type is "
+        "omitted). Returns frontmatter title + body."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "slug": {
+                "type": "string",
+                "description": "Entry slug (the file name without .md).",
+            },
+            "type": {
+                "type": "string",
+                "enum": ["user", "feedback", "project", "reference"],
+                "description": "Optional type to narrow the search.",
+            },
+        },
+        "required": ["slug"],
+    },
+}
+
+LCM_MEMORY_INDEX = {
+    "name": "lcm_memory_index",
+    "description": (
+        "List typed memory entries (all types, or one type). One line per "
+        "entry with type/title/file, newest first."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "type": {
+                "type": "string",
+                "enum": ["user", "feedback", "project", "reference"],
+                "description": "Optional type filter.",
+            },
+        },
+        "required": [],
+    },
+}
+
 LCM_EXPAND_QUERY = {
     "name": "lcm_expand_query",
     "description": (

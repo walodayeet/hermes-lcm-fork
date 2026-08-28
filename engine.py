@@ -104,6 +104,14 @@ from .schemas import (
     LCM_RECENT,
     LCM_RETRIEVE,
     LCM_STATUS,
+    LCM_AUDIT_CONTEXT,
+    LCM_CHECKPOINT,
+    LCM_RULE_ADD,
+    LCM_RULE_LIST,
+    LCM_RULE_INVALIDATE,
+    LCM_MEMORY_ADD,
+    LCM_MEMORY_GET,
+    LCM_MEMORY_INDEX,
 )
 from .sanitize import (
     _clean_active_assistant_message,
@@ -404,6 +412,10 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
         # Session id for which the pre-compaction checkpoint file was written;
         # write-once-per-session, then only explicit lcm_checkpoint writes.
         self._checkpoint_written_session_id = ""
+        # Batch-2 injection telemetry: standing rules + typed-memory index
+        # blocks appended at assembly time.
+        self._standing_rules_injected_count = 0
+        self._typed_memory_injected_count = 0
 
         db_path = self._resolve_db_path(hermes_home)
         self._bind_storage(db_path, hermes_home)
@@ -3657,6 +3669,14 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
             LCM_STATUS,
             LCM_INSPECT,
             LCM_DOCTOR,
+            LCM_AUDIT_CONTEXT,
+            LCM_CHECKPOINT,
+            LCM_RULE_ADD,
+            LCM_RULE_LIST,
+            LCM_RULE_INVALIDATE,
+            LCM_MEMORY_ADD,
+            LCM_MEMORY_GET,
+            LCM_MEMORY_INDEX,
         ]
 
     def handle_tool_call(self, name: str, args: Dict[str, Any], **kwargs) -> str:
@@ -3694,6 +3714,12 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
             "lcm_doctor": lcm_tools.lcm_doctor,
             "lcm_audit_context": lcm_tools.lcm_audit_context,
             "lcm_checkpoint": lcm_tools.lcm_checkpoint,
+            "lcm_rule_add": lcm_tools.lcm_rule_add,
+            "lcm_rule_list": lcm_tools.lcm_rule_list,
+            "lcm_rule_invalidate": lcm_tools.lcm_rule_invalidate,
+            "lcm_memory_add": lcm_tools.lcm_memory_add,
+            "lcm_memory_get": lcm_tools.lcm_memory_get,
+            "lcm_memory_index": lcm_tools.lcm_memory_index,
         }
         handler = handlers.get(name)
         if handler:
@@ -5945,6 +5971,43 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
         body = "\n".join([header, *lines])
         return f"<relevant-memories>\n{body}\n</relevant-memories>"
 
+    def _build_standing_rules_message(
+        self, summary_role: str
+    ) -> Optional[Dict[str, Any]]:
+        """Build the assembly-time standing-rules block, or None when empty.
+
+        Batch-2 feature D: rules live in their own ``lcm_rules`` table (NOT
+        the summary DAG) so compaction cannot collapse or evict them. Wrapped
+        in <standing-rules> so the block is stripped before ingest and never
+        re-enters the lossless store as a real turn. Skip silently when the
+        feature is disabled or the registry is empty.
+        """
+        from .rules_registry import render_rules_block
+
+        block = render_rules_block(self, session_id=self.current_session_id)
+        if block is None:
+            return None
+        self._standing_rules_injected_count += 1
+        return {"role": summary_role, "content": block["content"]}
+
+    def _build_typed_memory_index_message(
+        self, summary_role: str
+    ) -> Optional[Dict[str, Any]]:
+        """Build the boot-injection typed-memory index block, or None.
+
+        Batch-2 feature E: file-based memory, so it survives compaction
+        trivially; the boot seam injects a capped one-line-per-entry index.
+        Skip silently when disabled or empty. Wrapped in <typed-memory-index>
+        so it is stripped before ingest.
+        """
+        from .typed_memory import render_index
+
+        block = render_index(self)
+        if block is None:
+            return None
+        self._typed_memory_injected_count += 1
+        return {"role": summary_role, "content": block["content"]}
+
     def _assemble_context(
         self,
         system_msg: Optional[Dict[str, Any]],
@@ -6085,6 +6148,16 @@ class LCMEngine(CompactionMixin, ResetStateMixin, ReconcileMixin, AuxiliarySessi
         )
         if proactive_msg is not None:
             result.append(proactive_msg)
+
+        # Batch-2 boot injections (default-on): standing rules (feature D) and
+        # typed-memory index (feature E) ride in the same stable prefix slot
+        # adjacent to the summaries. Each skips silently when disabled/empty.
+        standing_msg = self._build_standing_rules_message(summary_role)
+        if standing_msg is not None:
+            result.append(standing_msg)
+        typed_memory_msg = self._build_typed_memory_index_message(summary_role)
+        if typed_memory_msg is not None:
+            result.append(typed_memory_msg)
 
         # Fresh tail
         result.extend(tail_selected)

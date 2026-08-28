@@ -332,6 +332,12 @@ def register(ctx):
         LCM_DOCTOR,
         LCM_AUDIT_CONTEXT,
         LCM_CHECKPOINT,
+        LCM_RULE_ADD,
+        LCM_RULE_LIST,
+        LCM_RULE_INVALIDATE,
+        LCM_MEMORY_ADD,
+        LCM_MEMORY_GET,
+        LCM_MEMORY_INDEX,
     )
 
     config = LCMConfig.from_env()
@@ -447,6 +453,12 @@ def register(ctx):
         ("lcm_doctor", LCM_DOCTOR, "🏥"),
         ("lcm_audit_context", LCM_AUDIT_CONTEXT, "🕵️"),
         ("lcm_checkpoint", LCM_CHECKPOINT, "📍"),
+        ("lcm_rule_add", LCM_RULE_ADD, "📜"),
+        ("lcm_rule_list", LCM_RULE_LIST, "📋"),
+        ("lcm_rule_invalidate", LCM_RULE_INVALIDATE, "🚫"),
+        ("lcm_memory_add", LCM_MEMORY_ADD, "💾"),
+        ("lcm_memory_get", LCM_MEMORY_GET, "📖"),
+        ("lcm_memory_index", LCM_MEMORY_INDEX, "🗂️"),
     ]
     register_tool = getattr(ctx, "register_tool", None)
     if callable(register_tool) and _host_forwards_registered_tool_messages(ctx):

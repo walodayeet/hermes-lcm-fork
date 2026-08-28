@@ -6606,6 +6606,110 @@ def lcm_checkpoint(args: Dict[str, Any], **kwargs) -> str:
         return json.dumps({"error": f"lcm_checkpoint failed: {exc}"})
 
 
+def lcm_rule_add(args: Dict[str, Any], **kwargs) -> str:
+    """Add a standing rule to the per-session rules registry."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    from .rules_registry import add_rule
+
+    session_id = str(args.get("session_id") or "").strip() or engine.current_session_id
+    source_message_id = args.get("source_message_id")
+    if source_message_id is not None and not isinstance(source_message_id, int):
+        return json.dumps({"error": "source_message_id must be an integer"})
+    try:
+        return json.dumps(add_rule(
+            engine,
+            session_id=session_id,
+            rule_text=args.get("rule_text", ""),
+            source_message_id=source_message_id,
+        ))
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_rule_add failed: {exc}"})
+
+
+def lcm_rule_list(args: Dict[str, Any], **kwargs) -> str:
+    """List standing rules (optionally per session)."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    from .rules_registry import get_rules
+
+    session_id = str(args.get("session_id") or "").strip()
+    try:
+        return json.dumps({
+            "ok": True,
+            "session_id": session_id,
+            "rules": get_rules(engine, session_id=session_id),
+        })
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_rule_list failed: {exc}"})
+
+
+def lcm_rule_invalidate(args: Dict[str, Any], **kwargs) -> str:
+    """Mark a standing rule inactive (soft delete)."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    from .rules_registry import invalidate_rule
+
+    rule_id = args.get("rule_id")
+    if not isinstance(rule_id, int) or isinstance(rule_id, bool):
+        return json.dumps({"error": "rule_id must be an integer"})
+    try:
+        return json.dumps(invalidate_rule(engine, rule_id=rule_id))
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_rule_invalidate failed: {exc}"})
+
+
+def lcm_memory_add(args: Dict[str, Any], **kwargs) -> str:
+    """Add (or overwrite) a typed memory entry as a markdown file."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    from .typed_memory import add_entry
+
+    try:
+        return json.dumps(add_entry(
+            engine,
+            mtype=args.get("type", ""),
+            title=args.get("title", ""),
+            body=args.get("body", ""),
+        ))
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_memory_add failed: {exc}"})
+
+
+def lcm_memory_get(args: Dict[str, Any], **kwargs) -> str:
+    """Read a typed memory entry by slug."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    from .typed_memory import get_entry
+
+    try:
+        return json.dumps(get_entry(
+            engine,
+            slug=args.get("slug", ""),
+            mtype=args.get("type", ""),
+        ))
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_memory_get failed: {exc}"})
+
+
+def lcm_memory_index(args: Dict[str, Any], **kwargs) -> str:
+    """List typed memory entries."""
+    engine = _require_engine(kwargs)
+    if engine is None:
+        return json.dumps({"error": "LCM engine not initialized"})
+    from .typed_memory import list_index
+
+    try:
+        return json.dumps(list_index(engine, mtype=args.get("type", "")))
+    except Exception as exc:
+        return json.dumps({"error": f"lcm_memory_index failed: {exc}"})
+
+
 def lcm_doctor(args: Dict[str, Any], **kwargs) -> str:
     """Run diagnostics on the LCM database and configuration."""
     engine = _require_engine(kwargs)

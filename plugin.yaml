@@ -20,3 +20,9 @@ provides_tools:
   - lcm_doctor
   - lcm_audit_context
   - lcm_checkpoint
+  - lcm_rule_add
+  - lcm_rule_list
+  - lcm_rule_invalidate
+  - lcm_memory_add
+  - lcm_memory_get
+  - lcm_memory_index

@@ -1852,6 +1852,55 @@ _ASSERTION_TRIGGER_FRAGMENTS: dict[str, tuple[str, ...]] = {
 }
 
 
+def ensure_rules_tables(conn: sqlite3.Connection) -> None:
+    """Lazily create the standing-rules table (batch-2 feature D).
+
+    Mirrors :func:`ensure_temporal_rollup_tables`: NOT part of the core
+    numeric ``schema_version`` migration, created idempotently on the
+    enabled path, every statement ``IF NOT EXISTS`` so a concurrent process
+    can run it without racing. Rules are kept OUT of the summary DAG so
+    compaction can never collapse or evict them.
+    """
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS lcm_rules (
+            session_id TEXT NOT NULL,
+            rule_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rule_text TEXT NOT NULL,
+            source_message_id INTEGER,
+            added_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_lcm_rules_session
+            ON lcm_rules(session_id, status);
+        """
+    )
+
+
+def ensure_file_checksum_tables(conn: sqlite3.Connection) -> None:
+    """Lazily create the file-checksum staleness table (batch-2 feature F).
+
+    Same lazy/idempotent contract as the rollup/rules tables. Tracks the last
+    indexed sha256/size/mtime of LCM-managed context files so the audit can
+    flag content changes even when mtime alone would not move (or when the
+    file was rewritten with an identical size).
+    """
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS lcm_file_checksums (
+            path TEXT PRIMARY KEY,
+            sha256 TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            mtime REAL NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        """
+    )
+
+
 def ensure_assertion_tables(conn: sqlite3.Connection) -> None:
     """Materialize the opt-in V4 assertion family in the existing ``lcm.db``."""
     # This guard is owned by the rebuildable assertion family. Recreate it so

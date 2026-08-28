@@ -40,6 +40,14 @@ is the active context engine.
 | `lcm_status` | Show runtime health, context pressure, config, source lineage, and lifecycle stats. |
 | `lcm_inspect` | Read-only operator inventory for current-session lineage, message/frontier metadata, fresh tail, externalized refs/readability, compaction skip/no-op reasons, and matched ignore/stateless patterns. It returns metadata only; use `lcm_load_session`/`lcm_expand` when you need content. |
 | `lcm_doctor` | Run database, FTS, lifecycle, config, and context-pressure diagnostics. |
+| `lcm_audit_context` | Read-only audit of LCM-managed context files (externalized outputs, extractions, checkpoints) for staleness, plus content-level checksum change detection. |
+| `lcm_checkpoint` | Read or update the per-session pre-compaction checkpoint handoff file. |
+| `lcm_rule_add` | Add a standing rule to the per-session rules registry; rules survive compaction in their own table and are re-injected at assembly. |
+| `lcm_rule_list` | List active standing rules (optionally per session). |
+| `lcm_rule_invalidate` | Mark a standing rule inactive (soft delete, row kept for audit). |
+| `lcm_memory_add` | Add/overwrite a typed memory entry as a markdown file (types: user/feedback/project/reference) with a one-line-per-entry INDEX.md. |
+| `lcm_memory_get` | Read a typed memory entry by slug. |
+| `lcm_memory_index` | List typed memory entries (all types or one type). |
 
 ### Retrieval contract
 
